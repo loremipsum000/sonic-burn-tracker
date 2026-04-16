@@ -1,0 +1,61 @@
+hi @Jirka M. i am using a burn page that i think dardan created similar to this:
+image.png [9:57 PM]i wanted to know, what is the criteria for a 'burn' on sonic?
+[9:57 PM]i know stuff has changed
+seg  [11:07 PM]
+here is the current version, please verify that the methodology is correct, or let me know the corrections:
+
+https://burn-tracker.replit.app/
+
+if you can verify the burn methodology used:
+
+Per-Block Burn Calculation (client-side, every 1.5s)
+
+Fetch latest block from rpc.soniclabs.com via eth_getBlockByNumber
+
+For each block: blockFees = gasUsed × baseFeePerGas (in wei, converted to S)
+blockBurn = blockFees × 0.05 (5% burnt share)
+2. The 5% value comes from the on-chain ConstantsManager contract at 0xC7262D6Cd7d748Df8577D29f1e03059FF62b62CC, specifically the burntFeeShare() function which returns 50000000000000000 (0.05 in 18-decimal format)
+
+Aggregate Daily/Yearly Burn Rate (server-side, cached 15s)
+
+Query currentSealedEpoch() from SFC contract (0xFC00FACE00000000000000000000000000000000)
+Fetch the last 100 epoch snapshots via getEpochSnapshot(epochNumber) using batch RPC calls
+Sum all epochFee values from those snapshots
+
+Calculate time span between first and last snapshot's endTime
+feeRatePerSecond = totalEpochFees / timeSpanSeconds
+feesPerDay = feeRatePerSecond × 86400
+burnPerDay = feesPerDay × burntShare (0.05)
+burnPerYear = feesPerDay × 365.25 × burntShare
+burnRatePercent = burnPerYear / totalSupply × 100
+
+
+Fee Distribution (from on-chain ConstantsManager)
+
+
+treasuryFeeShare() → 90% → FeeM treasury (re-minted to developers)
+burntFeeShare() → 5% → permanently subtracted from totalSupply
+Remaining 5% → validators (minted when they claim)
+
+
+Major Burn Events (Etherscan V2 API)
+
+
+Queries BurntNativeTokens(uint256) event logs on the SFC contract via https://api.etherscan.io/v2/api?chainid=146
+These are explicit burns (slashing, penalties, etc.) separate from the 5% fee burn
+
+
+Key point : The per-block burn shown in the feed uses gasUsed × baseFeePerGas which represents the base fee portion only. Priority fees (tips) paid to validators are not included in this calculation since they follow a different path. The 5% burn share is hardcoded client-side as 0.05 matching the current on-chain value, while the server-side aggregate stats fetch it live from the contract with a 1-hour cache.
+burn-tracker.replit.appSonic Burn TrackerReal-time tracking of the Sonic supply mechanicsJirka M.  [1:20 PM]
+@seg Hi Seg. There are some issues with your approach.
+Per-Block Burn Calculation
+
+blockFees = gasUsed × baseFeePerGas This would ignore gas tips per transaction, which are part of the fees.
+Unfortunately, up to the Allegro the individual tx fees were calculated by the client and deducted from the senders correctly, but aggregated fee calculation inside the client for Prague transactions were off. The difference were small, but it ads up over time and the total sum burned would not match exactly between the SFC epoch seal and the per-block calculation.
+Yes, the per-epoch direct burn % value on ConstantsManager is ok. I think it did not change. But the actual address of the ConstantsManager should be read from the SFC per epoch. We did update the ConstantsManager address at least once over time.
+Extra burn of non-FeeM fees were introduced after the latest SFC upgrade after Allegro. It adds this event emitted by the SFC: event DistributedExtraRewards(uint256 indexed epochID, uint256 received, uint256 distributed) and the difference between the amount received and distributed is also burned. See extraRewardsBurnRatio in the current ConstrantsManager, I think it's set to 50% non-FeeM fees burned. An example transaction: https://sonicscan.org/tx/0x2f53ceaffbc6bce3d4ba835110410f1636eb079f37bd1011268b19cebdfa5f93#eventlog
+(edited)
+[1:22 PM]Fee Distribution (from on-chain ConstantsManager)
+The event event DistributedExtraRewards(uint256 indexed epochID, uint256 received, uint256 distributed) on SFC covers extra rewards from non-FeeM tx fees distributed among validators (the distributed value). The received is total amount of non-FeeM fees returned back to SFC from FeeM. Please note that when this update was done, we re-distributed accumulated non-FeeM fees retroactively. So it should be accounted for at least to some extend. The epochID in the event is the epoch which is used to calculate validators' share (based on their received stake at this epoch). (edited) 
+seg  [1:17 AM]
+thanks very much :pray:

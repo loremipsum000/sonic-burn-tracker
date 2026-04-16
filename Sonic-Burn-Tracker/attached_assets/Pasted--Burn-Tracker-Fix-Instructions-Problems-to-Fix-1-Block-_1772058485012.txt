@@ -1,0 +1,60 @@
+# Burn Tracker — Fix Instructions
+
+## Problems to Fix
+1. Block times are broken/inaccurate
+2. Hero burn number not updating per block
+3. Burn effect on hero number needs to look cooler
+4. Page lags when scrolling
+
+## Big Change: Switch Data Source
+
+Stop hitting the block explorer API directly for burn data. Replace ALL those calls with our dedicated API that pre-computes everything server-side:
+
+**Primary endpoint (use this for the hero number):**
+```
+GET https://sonic-burn-tracker.up.railway.app/burn/total
+```
+Returns: `total_burned_s`, `total_balance_s`, `burn_tx_count`, `timestamp`
+
+**Transaction list (if needed):**
+```
+GET https://sonic-burn-tracker.up.railway.app/burn/transactions/dead?limit=20&sort=desc
+GET https://sonic-burn-tracker.up.railway.app/burn/transactions/zero?limit=20&sort=desc
+```
+
+**Per-address balance:**
+```
+GET https://sonic-burn-tracker.up.railway.app/burn/balance/dead
+GET https://sonic-burn-tracker.up.railway.app/burn/balance/zero
+```
+
+Full API docs: https://sonic-burn-tracker.up.railway.app/docs
+
+Bridge transactions are already excluded server-side. No client-side filtering needed.
+
+## Fix Instructions
+
+### 1. Block Times
+- Only use Sonic RPC (https://rpc.soniclabs.com) for block number/time display
+- Sonic has sub-second finality (~0.4-1s block times), make sure that's reflected
+- Don't tie block time logic to burn data fetching — keep them separate
+
+### 2. Hero Number Updates
+- Poll /burn/total every 10 seconds
+- Use requestAnimationFrame to smoothly interpolate between old and new values (easing/counting animation)
+- Only update the number element's text content — do NOT re-render the whole component/page on each poll
+- Use font-variant-numeric: tabular-nums so digits don't cause layout shift
+
+### 3. Cooler Burn Effect
+When the number increases (new burn detected):
+- Fire a glow/pulse animation on the hero number — brightness surge + slight scale-up + orange drop-shadow, then ease back to normal over ~1.2s
+- Spawn small ember/particle divs that float upward and fade out behind the number
+- Use CSS filter: brightness() drop-shadow() and transform: scale() for GPU-accelerated animation
+- Use a gradient text color: orange → red → gold
+
+### 4. Fix Scroll Jank
+- Remove or minimize backdrop-filter / blur effects on scrollable elements
+- Use will-change: transform only on the hero number and particles, nowhere else
+- Debounce any scroll event listeners with requestAnimationFrame
+- If showing a transaction list with many rows, paginate or add "load more" — don't render hundreds of DOM nodes
+- Never update DOM inside setInterval — use setInterval only for data fetching, requestAnimationFrame for visual updates
